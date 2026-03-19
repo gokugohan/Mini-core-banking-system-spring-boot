@@ -1,0 +1,114 @@
+version: '3.8'
+
+# ============================================================
+# Mini Core Banking System - Docker Compose
+#
+# Starts all services in the correct order:
+# 1. PostgreSQL (two databases)
+# 2. User Service (port 8081)
+# 3. Account Service (port 8082)
+# 4. API Gateway (port 8080)
+#
+# Usage:
+#   docker compose up --build        # Build and start all services
+#   docker compose up -d             # Start in background
+#   docker compose logs -f           # Follow logs
+#   docker compose down              # Stop and remove containers
+#   docker compose down -v           # Also remove database volumes
+# ============================================================
+
+services:
+
+  # ─── PostgreSQL Databases ──────────────────────────────────────────────────
+  postgres:
+    image: postgres:15-alpine
+    container_name: banking-postgres
+    environment:
+      POSTGRES_USER: banking_user
+      POSTGRES_PASSWORD: banking_pass
+      # Multiple databases are created via the init script
+      POSTGRES_MULTIPLE_DATABASES: banking_users,banking_accounts
+    volumes:
+      - postgres_data:/var/lib/postgresql/data          # Persist data between restarts
+      - ./scripts/create-multiple-dbs.sh:/docker-entrypoint-initdb.d/create-multiple-dbs.sh
+    ports:
+      - "5432:5432"   # Expose for local tools (DBeaver, psql)
+    networks:
+      - banking-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U banking_user -d banking_users"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ─── User Service ──────────────────────────────────────────────────────────
+  user-service:
+    build:
+      context: ./user-service
+      dockerfile: Dockerfile
+    container_name: user-service
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/banking_users
+      DB_USERNAME: banking_user
+      DB_PASSWORD: banking_pass
+      JWT_SECRET: ${JWT_SECRET:-404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
+    ports:
+      - "8081:8081"
+    networks:
+      - banking-network
+    depends_on:
+      postgres:
+        condition: service_healthy   # Wait for DB to be ready
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8081/actuator/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # ─── Account Service ───────────────────────────────────────────────────────
+  account-service:
+    build:
+      context: ./account-service
+      dockerfile: Dockerfile
+    container_name: account-service
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/banking_accounts
+      DB_USERNAME: banking_user
+      DB_PASSWORD: banking_pass
+      JWT_SECRET: ${JWT_SECRET:-404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
+    ports:
+      - "8082:8082"
+    networks:
+      - banking-network
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # ─── API Gateway ───────────────────────────────────────────────────────────
+  api-gateway:
+    build:
+      context: ./api-gateway
+      dockerfile: Dockerfile
+    container_name: api-gateway
+    environment:
+      # Override localhost URLs to use Docker service names
+      SPRING_CLOUD_GATEWAY_ROUTES_0_URI: http://user-service:8081
+      SPRING_CLOUD_GATEWAY_ROUTES_1_URI: http://user-service:8081
+      SPRING_CLOUD_GATEWAY_ROUTES_2_URI: http://account-service:8082
+      JWT_SECRET: ${JWT_SECRET:-404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
+    ports:
+      - "8080:8080"   # The only public-facing port
+    networks:
+      - banking-network
+    depends_on:
+      - user-service
+      - account-service
+
+# ─── Shared Network ─────────────────────────────────────────────────────────
+networks:
+  banking-network:
+    driver: bridge   # Standard bridge network for container-to-container communication
+
+# ─── Persistent Volumes ─────────────────────────────────────────────────────
+volumes:
+  postgres_data:     # PostgreSQL data persists across docker compose down/up

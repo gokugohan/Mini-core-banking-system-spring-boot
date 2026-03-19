@@ -1,0 +1,37 @@
+server:
+  port: 8081  # User Service runs on port 8081
+
+spring:
+  application:
+    name: user-service
+
+  datasource:
+    url: jdbc:postgresql://localhost:5432/banking_users  # PostgreSQL connection URL
+    username: ${DB_USERNAME:banking_user}
+    password: ${DB_PASSWORD:banking_pass}
+    driver-class-name: org.postgresql.Driver
+
+  jpa:
+    hibernate:
+      ddl-auto: validate        # Use Flyway/SQL scripts for schema; validate against entities
+    show-sql: false             # Set to true for debugging SQL queries
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.PostgreSQLDialect
+        format_sql: true
+
+  sql:
+    init:
+      mode: always              # Always run schema.sql on startup
+      schema-locations: classpath:schema.sql
+
+# JWT configuration - used to sign and verify tokens
+jwt:
+  secret: ${JWT_SECRET:404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
+  expiration: 86400000          # Token validity in ms (24 hours)
+
+# Logging configuration
+logging:
+  level:
+    com.banking.userservice: DEBUG
+    org.springframework.security: INFO

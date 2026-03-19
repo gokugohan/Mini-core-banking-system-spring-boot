@@ -1,0 +1,63 @@
+server:
+  port: 8080  # API Gateway is the single public entry point on port 8080
+
+spring:
+  application:
+    name: api-gateway
+
+  cloud:
+    gateway:
+      # Global CORS configuration
+      globalcors:
+        cors-configurations:
+          '[/**]':
+            allowedOrigins: "*"
+            allowedMethods:
+              - GET
+              - POST
+              - PUT
+              - DELETE
+              - OPTIONS
+            allowedHeaders: "*"
+
+      routes:
+        # ─── User Service Routes ───────────────────────────────────────────
+        # Route 1: Authentication endpoint (public - no JWT required)
+        - id: user-service-auth
+          uri: http://localhost:8081          # Forward to User Service
+          predicates:
+            - Path=/api/auth/**              # Matches /api/auth/login
+          filters:
+            - StripPrefix=1                  # Remove /api prefix before forwarding
+            # Result: /api/auth/login → /auth/login on User Service
+
+        # Route 2: User management endpoints (JWT required for most)
+        - id: user-service-users
+          uri: http://localhost:8081
+          predicates:
+            - Path=/api/users/**             # Matches /api/users, /api/users/{id}
+          filters:
+            - StripPrefix=1                  # /api/users/{id} → /users/{id}
+
+        # ─── Account Service Routes ────────────────────────────────────────
+        # Route 3: All account operations
+        - id: account-service
+          uri: http://localhost:8082          # Forward to Account Service
+          predicates:
+            - Path=/api/accounts/**          # Matches all /api/accounts/* paths
+          filters:
+            - StripPrefix=1                  # /api/accounts/... → /accounts/...
+
+# JWT configuration - must match User Service secret
+jwt:
+  secret: ${JWT_SECRET:404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
+
+# Rate limiting configuration
+rate-limiting:
+  requests-per-second: 5    # Maximum 5 requests per second per user/IP
+
+logging:
+  level:
+    com.banking.gateway: DEBUG
+    org.springframework.cloud.gateway: INFO
+    reactor.netty: INFO
