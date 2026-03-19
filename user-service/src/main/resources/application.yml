@@ -30,6 +30,12 @@ jwt:
   secret: ${JWT_SECRET:404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
   expiration: 86400000          # Token validity in ms (24 hours)
 
+# Inter-service communication URLs
+# These are overridden by Docker environment variables (service name replaces localhost)
+services:
+  account-service:
+    url: ${ACCOUNT_SERVICE_URL:http://localhost:8082}
+
 # Logging configuration
 logging:
   level:

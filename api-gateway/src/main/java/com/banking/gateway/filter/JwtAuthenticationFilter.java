@@ -53,6 +53,9 @@ public class JwtAuthenticationFilter implements GlobalFilter, Ordered {
 
     /**
      * Paths explicitly excluded from authentication (public endpoints).
+     * Note: /api/accounts/create is NOT listed here because it is called
+     * directly by User Service (service-to-service, not via the gateway).
+     * The gateway only sees client-facing traffic.
      */
     private static final List<String> PUBLIC_PATHS = List.of(
             "/api/auth/login",           // Login - must be public

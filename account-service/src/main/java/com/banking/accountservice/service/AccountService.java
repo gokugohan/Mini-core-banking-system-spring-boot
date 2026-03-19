@@ -1,5 +1,6 @@
 package com.banking.accountservice.service;
 
+import com.banking.accountservice.client.UserServiceClient;
 import com.banking.accountservice.dto.*;
 import com.banking.accountservice.entity.Account;
 import com.banking.accountservice.entity.Transaction;
@@ -40,6 +41,7 @@ public class AccountService {
 
     private final AccountRepository accountRepository;
     private final TransactionRepository transactionRepository;
+    private final UserServiceClient userServiceClient; // Validates userId against User Service
 
     /**
      * Create a new account for a user.
@@ -53,6 +55,12 @@ public class AccountService {
         if (accountRepository.existsByUserId(userId)) {
             throw new IllegalArgumentException("Account already exists for userId: " + userId);
         }
+
+        // ── Cross-service validation ──────────────────────────────────────────
+        // Before creating an account, confirm the user actually exists in the
+        // User Service. This prevents orphaned accounts for phantom user IDs.
+        // Throws ResourceNotFoundException (404) if the user doesn't exist.
+        userServiceClient.validateUserExists(userId);
 
         Account account = Account.builder()
                 .userId(userId)

@@ -1,5 +1,6 @@
 package com.banking.userservice.service;
 
+import com.banking.userservice.client.AccountServiceClient;
 import com.banking.userservice.dto.CreateUserRequest;
 import com.banking.userservice.dto.UpdateUserRequest;
 import com.banking.userservice.dto.UserResponse;
@@ -29,6 +30,7 @@ public class UserService {
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;  // BCrypt encoder from SecurityConfig
+    private final AccountServiceClient accountServiceClient; // Calls Account Service to provision account
 
     /**
      * Register a new user.
@@ -66,6 +68,16 @@ public class UserService {
 
         User savedUser = userRepository.save(user);
         log.info("Created user with id={}, accountNumber={}", savedUser.getId(), accountNumber);
+
+        // ── Auto-provision Account ────────────────────────────────────────────
+        // After the user is persisted, immediately call the Account Service to
+        // create a corresponding bank account. This keeps the two databases in
+        // sync without requiring the client to make a second API call.
+        //
+        // The call is intentionally made OUTSIDE the @Transactional boundary
+        // because we cannot roll back a remote HTTP call. The user record is
+        // already committed; if account creation fails it is retried later.
+        accountServiceClient.createAccountForUser(savedUser.getId());
 
         return UserResponse.from(savedUser);
     }

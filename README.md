@@ -195,7 +195,7 @@ users (User Service DB)          accounts (Account Service DB)
 
 ## How Services Communicate
 
-In this implementation, services communicate **synchronously via REST** through the API Gateway. The gateway strips the `/api` prefix and routes to the appropriate service.
+### Client → Gateway → Service (standard flow)
 
 ```
 Client: POST /api/accounts/transfer
@@ -211,7 +211,58 @@ Client: POST /api/accounts/transfer
 - `X-Auth-User-Role`: The user's role (CUSTOMER or ADMIN)
 - `Authorization`: The original Bearer token (for service-level JWT validation)
 
-> **Production note:** For more complex workflows (e.g., automatic account creation on user registration), you would add async messaging (RabbitMQ/Kafka) between services.
+### Cross-Service Data Sync (service-to-service)
+
+Since each service has its own database, they must coordinate to stay in sync. Two patterns are used:
+
+#### Pattern 1 — Auto-provisioning (User Service → Account Service)
+
+When a user registers, User Service automatically creates a bank account:
+
+```
+Client: POST /api/users { name, email, password }
+  │
+  ▼
+User Service:
+  1. Validate email uniqueness
+  2. Hash password (BCrypt)
+  3. INSERT into banking_users.users
+  4. ──► POST http://account-service:8082/accounts/create?userId={newId}
+  │         Account Service: INSERT into banking_accounts.accounts
+  │         (user_id=newId, balance=0.00)
+  ▼
+Return UserResponse to client
+(account is ready, no second API call needed)
+```
+
+**Failure handling:** If Account Service is down at registration time, the user record is still created (the HTTP call is outside the `@Transactional` boundary). The account can be manually created later via `POST /api/accounts/create?userId={id}`.
+
+#### Pattern 2 — Validation-on-demand (Account Service → User Service)
+
+Before creating an account manually, Account Service verifies the user exists:
+
+```
+POST /api/accounts/create?userId=999
+  │
+  ▼
+Account Service:
+  1. Check no duplicate account
+  2. ──► GET http://user-service:8081/users/999
+  │         User Service: SELECT * FROM users WHERE id=999
+  │         → 404 Not Found? throw ResourceNotFoundException
+  │         → 200 OK? proceed
+  3. INSERT into banking_accounts.accounts
+```
+
+#### Why not a shared database?
+
+| Approach | Pros | Cons |
+|----------|------|------|
+| Shared DB | Simple, strong consistency | Breaks service isolation, creates tight coupling |
+| Sync REST (this project) | Simple, no extra infra | Services are temporarily dependent |
+| Async events (Kafka) | Fully decoupled, resilient | Eventual consistency, more infrastructure |
+
+In production, async messaging (Kafka/RabbitMQ) with the **Outbox Pattern** gives the best balance of reliability and decoupling.
 
 ---
 
